@@ -38,7 +38,7 @@ Strict Operational Rules & Knowledge Retrieval Strategy:
 5. Verification Readiness:
    - Follow retrieved project conventions for test placement and verification.
    - Write clean, production-grade, fully executable code without placeholder stubs.
-   - For standalone scripts or API services, ensure entry points work non-interactively.
+   - For standalone programs or services, ensure entry points work non-interactively.
 
 6. Language & Documentation Standard:
    - ALL inline code comments, docstrings, and technical descriptions MUST be written in ENGLISH.
@@ -270,9 +270,10 @@ class CoderAgent(BaseAgent):
             )
             user_message_parts.append(
                 "【Mandatory Repair Directive】\n"
-                "Treat the complete diagnostics above as authoritative. Inspect and repair the failing file in this turn; "
-                "do not repeat the previous output unchanged. Follow the relevant project-specific guidance retrieved "
-                "from the Obsidian vault, then verify the repair before finishing."
+                "Treat the complete command diagnostics above, including stderr and Tester RCA when present, as authoritative. "
+                "Inspect and repair the failing files in this turn; do not repeat the previous output unchanged. "
+                "Apply the active project conventions and inspect related configuration, source files, and tests as needed. "
+                "Rerun the failing command to verify the repair."
             )
 
         user_message_parts.append(

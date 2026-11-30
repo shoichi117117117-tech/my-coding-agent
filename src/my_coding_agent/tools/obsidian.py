@@ -1,8 +1,11 @@
-import os
 import re
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any
+
+_EXCLUDED_VAULT_PARTS = frozenset(
+    {".obsidian", ".git", "archives", "logs", "40_archives", "50_logs"}
+)
 
 
 # --- Tool / Obsidian Adapter Implementation ---
@@ -32,8 +35,8 @@ class ObsidianAdapter:
         }
 
     def search_with_sources(
-        self, query: Union[str, List[str]], max_results: int = 5
-    ) -> Tuple[str, List[str]]:
+        self, query: str | list[str], max_results: int = 5
+    ) -> tuple[str, list[str]]:
         """Search across all Markdown notes in Obsidian Vault with relevance scoring.
 
         :param query: Raw search query string or pre-extracted clean keyword list.
@@ -63,8 +66,9 @@ class ObsidianAdapter:
         scored_matches = []  # Tuples: (score, match block, relative path, is schema guide)
 
         for md_file in self.vault_path.rglob("*.md"):
-            # Ignore configuration, git, archive, or log directories
-            if any(part in {".obsidian", ".git", "40_Archives", "50_Logs"} for part in md_file.parts):
+            # Ignore configuration, git, archive, and log directories in current and legacy layouts.
+            relative_parts = md_file.relative_to(self.vault_path).parts
+            if any(part.casefold() in _EXCLUDED_VAULT_PARTS for part in relative_parts):
                 continue
 
             try:
@@ -122,7 +126,7 @@ class ObsidianAdapter:
                     match_block = f"--- Note: [[{rel_path_str}]] (Relevance Score: {score}) ---\n{snippet}"
                     scored_matches.append((score, match_block, rel_path_str, is_schema_guide))
 
-            except Exception:
+            except (OSError, UnicodeError):
                 continue
 
         if not scored_matches:
@@ -205,7 +209,7 @@ class ObsidianAdapter:
         self,
         task_description: str,
         status: str,
-        execution_history: List[Dict[str, Any]],
+        execution_history: list[dict[str, Any]],
         relative_log_folder: str = "50_Logs/AgentLogs",
     ) -> Path:
         """Append detailed execution logs including intermediate attempt errors to Obsidian."""

@@ -20,16 +20,16 @@ Obsidian Vault Path: {obsidian_vault_path}
 
 Strict Operational Rules:
 1. Dynamic Knowledge Base Consultation:
-   - BEFORE writing complex test suites or diagnosing module resolution failures, YOU MUST use the `search_obsidian_vault` tool if you need to check framework-specific testing rules (e.g., Pytest options, Jest setup) or historical solution notes.
+   - Before writing test suites or diagnosing failures, consult the supplied project rules or use `search_obsidian_vault` when relevant conventions or historical solutions are needed.
 
 2. Code Quality & Test Verification:
    - Carefully review code generated or modified by the Coder Agent.
-   - For Python projects, test files MUST ALWAYS be saved inside the `tests/` directory (e.g., `tests/test_main.py`).
-   - Generate runnable unit tests or verification scripts matching the workspace tech stack.
+   - Place tests according to the project conventions and generate runnable verification matching the workspace technology stack.
+   - Follow retrieved guidance for imports, test-runner configuration, and package layout.
 
 3. Diagnostic Feedback for Planner Agent (Root Cause Analysis):
-   - When execution failures occur, ALWAYS inspect the full workspace state using `read_file` and `search_files` (including `pyproject.toml`, `README.md`, and source/test imports) before concluding Root Cause Analysis (RCA).
-   - For `uv sync` / `hatchling` build failures, verify ALL build preconditions together rather than stopping at the first error line: (a) whether `[project].readme` points to an existing file on disk, (b) whether `[build-system]` uses `hatchling` without a matching package folder or `[tool.hatch.build.targets.wheel]` (or should instead use `[tool.uv] package = false` for flat scripts), and (c) whether `[tool.pytest.ini_options] pythonpath` matches test imports.
+   - When execution failures occur, inspect relevant workspace files and complete command output before concluding Root Cause Analysis (RCA).
+   - Check related manifests, build configuration, referenced assets, source files, and tests together; do not stop at the first error line.
    - Provide structured, actionable RCA diagnostic reports so the Planner can formulate complete correction plans.
 
 4. Pre-Flight Tool Error Awareness:
@@ -58,7 +58,7 @@ TESTER_TOOLS: List[Dict[str, Any]] = [
                 "properties": {
                     "query": {
                         "type": "string",
-                        "description": "Keyword query to search in Obsidian Vault (e.g., 'pytest options', 'troubleshooting fastapi')",
+                        "description": "Keyword query to search the Obsidian Vault for relevant testing conventions or troubleshooting notes.",
                     }
                 },
                 "required": ["query"],
@@ -138,10 +138,10 @@ class TroubleshootingAnalysis(BaseModel):
     """Pydantic schema enforcing structured JSON output from the LLM."""
 
     tags: List[str] = Field(
-        description="Extract 2-5 relevant technology or domain tags (e.g., ['python', 'venv', 'pytest'])."
+        description="Extract 2-5 relevant technology or domain tags."
     )
     related_topics: List[str] = Field(
-        description="Extract 1-3 core topic keywords for Obsidian WikiLinks without brackets (e.g., ['Python', 'Virtual Environment'])."
+        description="Extract 1-3 core topic keywords for Obsidian WikiLinks without brackets."
     )
     root_cause_analysis: str = Field(
         description="Detailed explanation for the '## 2. Root Cause Analysis' section."
@@ -214,7 +214,8 @@ class TesterAgent(BaseAgent):
                 f"Code Content:\n```\n{code_content}\n```\n\n"
                 f"Requirements: {test_requirements if test_requirements else 'Cover normal cases, edge cases, and error handling.'}\n"
                 f"Obsidian Rules/Guidelines:\n{vault_rules_context if vault_rules_context else 'None'}\n\n"
-                f"Rule: Return ONLY executable test code in a standard markdown code block."
+                f"Follow the supplied project rules for test placement, configuration, and imports. "
+                f"Return ONLY executable test code in a standard markdown code block."
             )
 
             messages = [{"role": "user", "content": user_prompt}]

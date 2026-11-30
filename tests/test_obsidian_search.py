@@ -33,7 +33,7 @@ class MockAgent(BaseAgent):
 def temp_vault(tmp_path: Path) -> Path:
     """Set up a temporary Obsidian Vault structure with sample troubleshooting notes."""
     vault_dir = tmp_path / "ObsidianVault"
-    trouble_dir = vault_dir / "30_Resources" / "Troubleshooting"
+    trouble_dir = vault_dir / "resources" / "Troubleshooting"
     trouble_dir.mkdir(parents=True)
 
     # High-relevance note (Title + Tags match)
@@ -68,7 +68,7 @@ def temp_vault(tmp_path: Path) -> Path:
 
 def _write_python_schema_guide(vault_dir: Path) -> tuple[Path, str]:
     """Create a long schema guide whose important pitfall occurs beyond snippet limits."""
-    guide_dir = vault_dir / "30_Resources" / "ProjectSchemas"
+    guide_dir = vault_dir / "resources" / "ProjectSchemas"
     guide_dir.mkdir(parents=True, exist_ok=True)
     filler = "\n".join(f"Reference detail {index}: keep project configuration consistent." for index in range(75))
     guide_content = (
@@ -133,6 +133,16 @@ def test_search_returns_matching_schema_guide_without_truncating_sections(tmp_pa
     """Verify schema guides match metadata/aliases and are returned in full beyond snippet limits."""
     vault_dir = tmp_path / "vault"
     guide_path, guide_content = _write_python_schema_guide(vault_dir)
+    archive_dir = vault_dir / "archives"
+    logs_dir = vault_dir / "logs"
+    archive_dir.mkdir(parents=True)
+    logs_dir.mkdir(parents=True)
+    (archive_dir / "old_python_guide.md").write_text(
+        "python pytest uv pyproject archived-only-marker", encoding="utf-8"
+    )
+    (logs_dir / "old_agent_log.md").write_text(
+        "python pytest uv pyproject logged-only-marker", encoding="utf-8"
+    )
     adapter = ObsidianAdapter(vault_path=vault_dir)
 
     result, sources = adapter.search_with_sources(
@@ -146,7 +156,11 @@ def test_search_returns_matching_schema_guide_without_truncating_sections(tmp_pa
     assert "Pitfall #6" in result
     assert 'pythonpath = ["src"]' in result
     assert "Complete Guide Marker" in result
-    assert any("Python Project Configuration Guide.md" in source for source in sources)
+    assert "archived-only-marker" not in result
+    assert "logged-only-marker" not in result
+    assert all("old_python_guide.md" not in source for source in sources)
+    assert all("old_agent_log.md" not in source for source in sources)
+    assert any("resources/ProjectSchemas/Python Project Configuration Guide.md" in source for source in sources)
 
 
 def test_schema_guide_context_reaches_planner_coder_and_tester(tmp_path: Path, mocker) -> None:
@@ -219,8 +233,8 @@ def test_ui_logger_tool_result_formatting(capsys: pytest.CaptureFixture) -> None
     ui_logger = AgentLogger(agent_name="TesterAgent")
     
     mock_sources = [
-        "30_Resources/Troubleshooting/Pydantic_ValidationError.md (Score: 17)",
-        "30_Resources/Guides/General_Python_Tips.md (Score: 2)",
+        "resources/Troubleshooting/Pydantic_ValidationError.md (Score: 17)",
+        "resources/Guides/General_Python_Tips.md (Score: 2)",
     ]
 
     # Execute UI logging

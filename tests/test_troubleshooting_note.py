@@ -75,7 +75,7 @@ def test_generate_obsidian_troubleshooting_note_hybrid_structure(tester_agent, m
     tester_agent.obsidian_adapter.save_troubleshooting_note.assert_called_once_with(
         title=error_title,
         content=result_md,
-        relative_folder="30_Resources/Troubleshooting",
+        relative_folder="resources/Troubleshooting",
     )
 
 

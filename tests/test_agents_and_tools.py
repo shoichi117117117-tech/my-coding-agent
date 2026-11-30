@@ -11,9 +11,9 @@ import pytest
 from pydantic import BaseModel
 
 from my_coding_agent.agents.base import BaseAgent, extract_response_content
-from my_coding_agent.agents.coder import CoderAgent
-from my_coding_agent.agents.planner import PlannerAgent
-from my_coding_agent.agents.tester import TesterAgent
+from my_coding_agent.agents.coder import CODER_SYSTEM_PROMPT, CoderAgent
+from my_coding_agent.agents.planner import PLANNER_SYSTEM_PROMPT, PlannerAgent
+from my_coding_agent.agents.tester import TESTER_SYSTEM_PROMPT, TesterAgent
 from my_coding_agent.config import Config
 from my_coding_agent.tools.code_editor import CodeEditor
 from my_coding_agent.tools.obsidian import ObsidianAdapter
@@ -203,9 +203,13 @@ def test_coder_repairs_nested_dependency_group_from_uv_parse_diagnostic(tmp_path
         "Unexpected end of version specifier; expected operator."
     )
 
+    tester_rca = "Tester RCA: tests must import the package directly, not through src."
     coder.execute_task(
         task_description="Set up the Python project and its development dependencies.",
-        error_context=f"Command: uv sync\nExit Code: 2\nSTDERR (complete):\n{stderr}",
+        error_context=(
+            f"Command: uv sync\nExit Code: 2\nSTDERR (complete):\n{stderr}\n"
+            f"Tester RCA: {tester_rca}"
+        ),
         max_tool_iterations=1,
         auto_fetch_vault_rules=False,
     )
@@ -215,8 +219,21 @@ def test_coder_repairs_nested_dependency_group_from_uv_parse_diagnostic(tmp_path
     assert "dependency-groups" not in parsed["project"]
     prompt_text = "\n".join(message["content"] for message in llm_mock.call_args.kwargs["messages"])
     assert stderr in prompt_text
+    assert tester_rca in prompt_text
     assert "Mandatory Repair Directive" in prompt_text
-    assert "Follow the relevant project-specific guidance retrieved" in prompt_text
+    assert "complete command diagnostics" in prompt_text
+    assert "active project conventions" in prompt_text
+    assert "Rerun the failing command" in prompt_text
+
+
+def test_agent_system_prompts_keep_domain_guidance_dynamic() -> None:
+    """Verify Planner, Coder, and Tester do not embed language-specific setup rules."""
+    for prompt_template in (PLANNER_SYSTEM_PROMPT, CODER_SYSTEM_PROMPT, TESTER_SYSTEM_PROMPT):
+        prompt = prompt_template.lower()
+        assert "pythonpath" not in prompt
+        assert "pytest" not in prompt
+        assert "uv " not in prompt
+        assert "src." not in prompt
 
 
 def test_tester_execute_task_returns_string_when_iterations_exhausted(tmp_path: Path, mocker) -> None:
@@ -290,21 +307,30 @@ def test_obsidian_adapter_rules_search_and_logs(tmp_path: Path) -> None:
     assert not missing_vault.exists()
 
     vault = tmp_path / "vault"
-    rules_dir = vault / "30_Resources" / "AgentRules"
+    rules_dir = vault / "resources" / "AgentRules"
     rules_dir.mkdir(parents=True)
     (rules_dir / "general_rules.md").write_text("Always use type hints.", encoding="utf-8")
     (rules_dir / "http_requests.md").write_text("Use timeouts on HTTP calls.", encoding="utf-8")
 
     # Body-only note with horizontal rules should NOT get frontmatter score bonus
-    notes_dir = vault / "30_Resources" / "Notes"
+    notes_dir = vault / "resources" / "Notes"
     notes_dir.mkdir(parents=True)
     (notes_dir / "plain_note.md").write_text(
         "# Plain Note\n---\nfastapi guide\n---\nfastapi details",
         encoding="utf-8",
     )
-    archive_dir = vault / "40_Archives"
+    archive_dir = vault / "archives"
     archive_dir.mkdir(parents=True)
     (archive_dir / "old_fastapi.md").write_text("fastapi archived", encoding="utf-8")
+    logs_dir = vault / "logs"
+    logs_dir.mkdir(parents=True)
+    (logs_dir / "old_fastapi.md").write_text("fastapi logged", encoding="utf-8")
+    legacy_archive = vault / "40_Archives"
+    legacy_archive.mkdir()
+    (legacy_archive / "legacy_fastapi.md").write_text("fastapi legacy archive", encoding="utf-8")
+    legacy_logs = vault / "50_Logs"
+    legacy_logs.mkdir()
+    (legacy_logs / "legacy_fastapi.md").write_text("fastapi legacy log", encoding="utf-8")
 
     adapter = ObsidianAdapter(str(vault))
     rules_text = adapter.read_rules("Build a REST API endpoint")
@@ -315,6 +341,10 @@ def test_obsidian_adapter_rules_search_and_logs(tmp_path: Path) -> None:
     assert len(sources) == 1
     assert "plain_note.md (Score: 2)" in sources[0]
     assert "old_fastapi.md" not in content
+    assert "fastapi archived" not in content
+    assert "fastapi logged" not in content
+    assert "fastapi legacy archive" not in content
+    assert "fastapi legacy log" not in content
 
     log_path = adapter.append_log(
         task_description="Test task",
@@ -322,13 +352,14 @@ def test_obsidian_adapter_rules_search_and_logs(tmp_path: Path) -> None:
         execution_history=[{"attempt": 1, "success": True, "output": "Passed"}],
     )
     assert log_path.exists()
+    assert log_path.parent == vault / "50_Logs" / "AgentLogs"
     assert "SUCCESS" in log_path.read_text(encoding="utf-8")
 
 
 def test_obsidian_search_preserves_code_blocks_around_matches(tmp_path: Path) -> None:
     """Verify ObsidianAdapter includes contextual code blocks near matches in long guides."""
     vault = tmp_path / "vault"
-    guide_dir = vault / "30_Resources" / "ProjectSchemas"
+    guide_dir = vault / "resources" / "ProjectSchemas"
     guide_dir.mkdir(parents=True)
 
     filler = "\n".join(f"Line {i}: general documentation text." for i in range(65))

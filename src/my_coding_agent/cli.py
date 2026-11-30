@@ -124,7 +124,7 @@ def _run_rca_and_archive(
         error_log=error_log,
         solution_summary=tester_review,
         save_to_vault=True,
-        relative_folder="30_Resources/Troubleshooting",
+        relative_folder="resources/Troubleshooting",
     )
     return tester_review
 
