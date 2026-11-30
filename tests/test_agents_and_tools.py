@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+import tomllib
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -161,6 +162,61 @@ def test_coder_extract_pure_code_preserves_markdown_with_inner_fences(tmp_path: 
 
     py_fenced = "```python\nx = 1\n```"
     assert coder.extract_pure_code(py_fenced) == "x = 1"
+
+
+def test_coder_repairs_nested_dependency_group_from_uv_parse_diagnostic(tmp_path: Path, mocker) -> None:
+    """Verify CoderAgent uses complete uv diagnostics to repair a nested dev dependency group."""
+    coder = CoderAgent(workspace_root=tmp_path, obsidian_vault_path=tmp_path)
+    pyproject_path = tmp_path / "pyproject.toml"
+    pyproject_path.write_text(
+        '[project]\n'
+        'name = "repair-check"\n'
+        'version = "0.1.0"\n'
+        'dependency-groups.dev = ["pytest>=8.0.0"]\n',
+        encoding="utf-8",
+    )
+
+    corrected_toml = (
+        '[project]\n'
+        'name = "repair-check"\n'
+        'version = "0.1.0"\n\n'
+        '[dependency-groups]\n'
+        'dev = ["pytest>=8.0.0"]\n'
+    )
+    write_call = SimpleNamespace(
+        id="write_pyproject",
+        function=SimpleNamespace(
+            name="write_file",
+            arguments=json.dumps({"file_path": "pyproject.toml", "content": corrected_toml}),
+        ),
+    )
+    response = SimpleNamespace(
+        choices=[
+            SimpleNamespace(
+                message=SimpleNamespace(content="Repairing pyproject.toml.", tool_calls=[write_call])
+            )
+        ]
+    )
+    llm_mock = mocker.patch.object(coder, "call_llm", return_value=response)
+    stderr = (
+        "Failed to parse pyproject.toml: dependency-groups.dev is invalid under [project].\n"
+        "Unexpected end of version specifier; expected operator."
+    )
+
+    coder.execute_task(
+        task_description="Set up the Python project and its development dependencies.",
+        error_context=f"Command: uv sync\nExit Code: 2\nSTDERR (complete):\n{stderr}",
+        max_tool_iterations=1,
+        auto_fetch_vault_rules=False,
+    )
+
+    parsed = tomllib.loads(pyproject_path.read_text(encoding="utf-8"))
+    assert parsed["dependency-groups"]["dev"] == ["pytest>=8.0.0"]
+    assert "dependency-groups" not in parsed["project"]
+    prompt_text = "\n".join(message["content"] for message in llm_mock.call_args.kwargs["messages"])
+    assert stderr in prompt_text
+    assert "Mandatory Repair Directive" in prompt_text
+    assert "Follow the relevant project-specific guidance retrieved" in prompt_text
 
 
 def test_tester_execute_task_returns_string_when_iterations_exhausted(tmp_path: Path, mocker) -> None:

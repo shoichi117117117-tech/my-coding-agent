@@ -37,24 +37,30 @@ class ObsidianAdapter:
         """Search across all Markdown notes in Obsidian Vault with relevance scoring.
 
         :param query: Raw search query string or pre-extracted clean keyword list.
-        :param max_results: Maximum number of top relevant note snippets to return.
+        :param max_results: Maximum number of non-schema notes to return; matching schema guides are always included in full.
         :return: Tuple containing (formatted_result_text, list_of_relative_file_paths)
         """
         if not self.vault_path.exists():
             return "Obsidian Vault directory does not exist.", []
 
-        # Handle both pre-extracted keyword lists and raw string queries
-        if isinstance(query, list):
-            keywords = [k.lower().strip() for k in query if k and k.strip()]
-        elif isinstance(query, str):
-            keywords = [k.lower().strip() for k in query.split() if len(k.strip()) > 2]
+        if isinstance(query, (str, list)):
+            query_parts = [query] if isinstance(query, str) else query
+            keywords = list(
+                dict.fromkeys(
+                    token
+                    for part in query_parts
+                    if isinstance(part, str)
+                    for token in re.findall(r"[a-z0-9][a-z0-9_+-]*", part.lower())
+                    if len(token) > 2 and token not in {"the", "and", "for", "with", "using", "from", "into"}
+                )
+            )[:30]
         else:
             return "Invalid search query type provided.", []
 
         if not keywords:
             return "Empty or invalid search query provided.", []
 
-        scored_matches = []  # List of tuples: (score, match_block, rel_path_str)
+        scored_matches = []  # Tuples: (score, match block, relative path, is schema guide)
 
         for md_file in self.vault_path.rglob("*.md"):
             # Ignore configuration, git, archive, or log directories
@@ -68,35 +74,41 @@ class ObsidianAdapter:
                 filename_lower = md_file.stem.lower()
 
                 score = 0
+                lines = content.splitlines()
+                frontmatter_lines: list[str] = []
+                if lines and lines[0].strip() == "---":
+                    frontmatter_end = next(
+                        (idx for idx in range(1, len(lines)) if lines[idx].strip() == "---"),
+                        len(lines),
+                    )
+                    frontmatter_lines = lines[1:frontmatter_end]
 
-                # 1. Title match scoring (Highest priority)
+                is_schema_guide = any(
+                    re.match(r"^type:\s*['\"]?schema_guide(?:['\"])?\s*$", line, re.IGNORECASE)
+                    for line in frontmatter_lines
+                )
+
+                # Score title, full YAML metadata (including aliases/tags), and body matches.
                 for kw in keywords:
                     if kw in filename_lower:
                         score += 10
+                for line in frontmatter_lines:
+                    if any(kw in line.lower() for kw in keywords):
+                        score += 5
 
-                # 2. YAML frontmatter / Tag match scoring (only if file begins with ---)
-                lines = content.splitlines()
-                if lines and lines[0].strip() == "---":
-                    for line in lines[1:20]:
-                        line_lower = line.lower()
-                        if line_lower.startswith("---"):
-                            break
-                        if any(kw in line_lower for kw in keywords):
-                            score += 5
-
-                # 3. Body content match scoring
                 matching_indices = [
                     idx for idx, line in enumerate(lines)
                     if any(kw in line.lower() for kw in keywords)
                 ]
                 score += len(matching_indices)
+                if is_schema_guide and score:
+                    score += 20
 
-                # Collect contextual snippet if file has any match relevance
                 if score > 0:
-                    if len(lines) <= 60 and len(content) <= 2500:
+                    if is_schema_guide or (len(lines) <= 60 and len(content) <= 2500):
+                        # Schema guides are injected whole so later policy sections are never lost.
                         snippet = content.strip()
                     elif matching_indices:
-                        # Include surrounding context windows (e.g., code blocks) around top matches
                         included_indices: set[int] = set()
                         for match_idx in matching_indices[:6]:
                             start = max(0, match_idx - 2)
@@ -108,7 +120,7 @@ class ObsidianAdapter:
                         snippet = "\n".join(lines[:30])
 
                     match_block = f"--- Note: [[{rel_path_str}]] (Relevance Score: {score}) ---\n{snippet}"
-                    scored_matches.append((score, match_block, rel_path_str))
+                    scored_matches.append((score, match_block, rel_path_str, is_schema_guide))
 
             except Exception:
                 continue
@@ -119,12 +131,13 @@ class ObsidianAdapter:
                 [],
             )
 
-        # Sort matches by relevance score in descending order
+        # Always include every relevant schema guide, then fill remaining slots with other notes.
         scored_matches.sort(key=lambda x: x[0], reverse=True)
-
-        top_matches = scored_matches[:max_results]
-        formatted_text = "\n\n".join([m[1] for m in top_matches])
-        matched_sources = [f"{m[2]} (Score: {m[0]})" for m in top_matches]
+        schema_guides = [match for match in scored_matches if match[3]]
+        other_matches = [match for match in scored_matches if not match[3]][:max_results]
+        top_matches = schema_guides + other_matches
+        formatted_text = "\n\n".join([match[1] for match in top_matches])
+        matched_sources = [f"{match[2]} (Score: {match[0]})" for match in top_matches]
         
         return formatted_text, matched_sources
 
@@ -140,9 +153,7 @@ class ObsidianAdapter:
         task_instruction: str = "",
         relative_rules_folder: str = "30_Resources/AgentRules",
     ) -> str:
-        """Read core engineering rules unconditionally, and append domain-specific rules
-        only if matching keywords are found in the task instruction.
-        """
+        """Read core rules and append relevant vault notes, including complete matching schema guides."""
         if not self.vault_path.exists():
             return "No specific rules found."
 
@@ -182,6 +193,11 @@ class ObsidianAdapter:
                     rule_texts.append(f"--- Rule: {md_file.name} ---\n{content}")
                 except Exception as e:
                     rule_texts.append(f"--- Rule: {md_file.name} (Read Error: {e}) ---")
+
+        if task_instruction.strip():
+            relevant_notes, _ = self.search_with_sources(task_instruction, max_results=5)
+            if not relevant_notes.startswith("No relevant notes found"):
+                rule_texts.append(f"--- Relevant Vault Notes ---\n{relevant_notes}")
 
         return "\n\n".join(rule_texts) if rule_texts else "No specific rules found."
 

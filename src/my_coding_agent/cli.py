@@ -58,6 +58,15 @@ def parse_plan_steps(plan_output: Any) -> list[dict[str, Any]]:
     return [step for step in raw_steps if isinstance(step, dict)]
 
 
+def _format_execution_failure(result: Any) -> str:
+    """Preserve complete command diagnostics for RCA and the next Coder repair attempt."""
+    sections = [f"Command: {result.command}", f"Exit Code: {result.returncode}"]
+    sections.append(f"STDERR (complete):\n{result.stderr}" if result.stderr else "STDERR: <empty>")
+    if result.stdout:
+        sections.append(f"STDOUT:\n{result.stdout}")
+    return "\n".join(sections)
+
+
 def handle_max_retries_exhausted(
     retry_count: int,
     execution_history: list[dict[str, Any]],
@@ -105,7 +114,7 @@ def _run_rca_and_archive(
         task_description=task_description,
         target_file=target_file,
         execution_log=error_log,
-        auto_fetch_vault_rules=False,
+        auto_fetch_vault_rules=True,
     )
     tester_review = extract_response_content(tester_response)
     ui.render_rca_report_panel(tester_review)
@@ -172,7 +181,7 @@ def run_agent_workflow(base_projects_dir: Optional[Path] = None) -> None:
     # ---------------------------------------------------------
     # Phase 2: Dynamic Verification Strategy Inference
     # ---------------------------------------------------------
-    obsidian_rules = obsidian.read_rules(task_instruction=task_instruction[:100])
+    obsidian_rules = obsidian.read_rules(task_instruction=task_instruction)
     strategy = planner.analyze_verification_strategy(
         task_instruction, target_file=suggested_main_file
     )
@@ -236,6 +245,7 @@ def run_agent_workflow(base_projects_dir: Optional[Path] = None) -> None:
                     code_content=existing_code,
                     test_requirements=f"Plan:\n{raw_plan_json}\n\nTask:\n{formatted_instruction}",
                     auto_fetch_vault_rules=False,
+                    rules=obsidian_rules,
                 )
 
                 write_res = workspace_editor.write_file(test_file, test_code)
@@ -301,7 +311,7 @@ def run_agent_workflow(base_projects_dir: Optional[Path] = None) -> None:
                         setup_res = terminal.run(cmd_to_run, cwd=str(project_workspace))
                         if not setup_res.success:
                             coder_logger.error(f"Setup command failed: {cmd_to_run}")
-                            current_error = setup_res.stderr or setup_res.stdout or f"Command exited with code {setup_res.returncode}"
+                            current_error = _format_execution_failure(setup_res)
                             plan_execution_failed = True
                             execution_history.append(
                                 {
@@ -381,7 +391,7 @@ def run_agent_workflow(base_projects_dir: Optional[Path] = None) -> None:
 
         # Verification Failed: Initiate Self-Correction Loop
         retry_count += 1
-        current_error = exec_result.stderr or exec_result.stdout or f"Command exited with code {exec_result.returncode}"
+        current_error = _format_execution_failure(exec_result)
 
         ui.render_failure_panel(current_error, exec_result.returncode)
         tester_review = _run_rca_and_archive(

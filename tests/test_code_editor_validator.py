@@ -1,7 +1,11 @@
 """Unit tests for CodeEditor pre-flight validation features."""
 
-import pytest
+import shutil
+import subprocess
+import tomllib
 from pathlib import Path
+
+import pytest
 from my_coding_agent.tools.code_editor import CodeEditor, validate_uv_project
 
 
@@ -111,6 +115,39 @@ def test_write_pyproject_rejects_nested_and_invalid_dependency_groups(editor: Co
     res_bad = editor.write_file("pyproject.toml", bad_groups_toml)
     assert "PRE-FLIGHT VALIDATION FAILED" in res_bad
     assert not (editor.workspace_root / "pyproject.toml").exists()
+
+
+def test_write_valid_pyproject_dependency_group_syncs_with_uv(editor: CodeEditor) -> None:
+    """Verify a generated top-level PEP 735 dev group parses and syncs cleanly with uv."""
+    uv = shutil.which("uv")
+    if uv is None:
+        pytest.skip("uv is not installed")
+
+    valid_toml = (
+        '[project]\n'
+        'name = "dependency-group-check"\n'
+        'version = "0.1.0"\n'
+        'requires-python = ">=3.13"\n\n'
+        '[dependency-groups]\n'
+        'dev = ["pytest>=8.0.0"]\n\n'
+        '[tool.uv]\n'
+        'package = false\n'
+    )
+    result = editor.write_file("pyproject.toml", valid_toml)
+
+    assert "Successfully wrote" in result
+    parsed = tomllib.loads((editor.workspace_root / "pyproject.toml").read_text(encoding="utf-8"))
+    assert parsed["dependency-groups"]["dev"] == ["pytest>=8.0.0"]
+    assert "dependency-groups" not in parsed["project"]
+
+    sync_result = subprocess.run(
+        [uv, "sync", "--offline"],
+        cwd=editor.workspace_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert sync_result.returncode == 0, sync_result.stderr
 
 
 def test_write_pyproject_warns_missing_readme_and_hatchling_package(editor: CodeEditor) -> None:

@@ -1,6 +1,7 @@
 """Offline mocked smoke and unit tests for CLI entry points and workflow orchestration."""
 
 import json
+import tomllib
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -145,6 +146,102 @@ def test_run_agent_workflow_setup_failure_and_abort_smoke(tmp_path: Path, mocker
     assert call_kwargs["status"] == "ABORTED_BY_USER"
     assert len(call_kwargs["execution_history"]) == 1
     assert "TOML parse error" in call_kwargs["execution_history"][0]["output"]
+
+
+def test_run_agent_workflow_retries_uv_sync_parse_error_with_full_stderr(tmp_path: Path, mocker) -> None:
+    """Verify a uv Exit 2 diagnostic reaches Coder and the next attempt repairs PEP 735 placement."""
+    vault_dir = tmp_path / "vault"
+    vault_dir.mkdir()
+
+    mocker.patch.object(Config, "OBSIDIAN_VAULT_PATH", vault_dir)
+    mocker.patch.object(Config, "MAX_RETRIES", 2)
+    mocker.patch.object(Config, "validate", return_value=None)
+    mocker.patch("my_coding_agent.cli.setup_file_logging")
+    mocker.patch("my_coding_agent.cli.Prompt.ask", return_value="Build a Python tool")
+    mocker.patch("my_coding_agent.cli.validate_uv_project", return_value=[])
+
+    mock_planner = MagicMock()
+    mock_planner.suggest_project_structure.return_value = {
+        "folder_name": "repair_project",
+        "main_file": "main.py",
+    }
+    mock_planner.analyze_verification_strategy.return_value = {
+        "target_file": "main.py",
+        "test_file": None,
+        "test_command": None,
+        "mode": "none",
+    }
+    mock_planner.create_plan.return_value = json.dumps(
+        {"steps": [{"id": 1, "command_to_execute": "uv sync"}]}
+    )
+    mocker.patch("my_coding_agent.cli.PlannerAgent", return_value=mock_planner)
+
+    stderr = (
+        "Failed to parse pyproject.toml: dependency-groups.dev is invalid under [project].\n"
+        "Unexpected end of version specifier; expected operator."
+    )
+    workspace = tmp_path / "repair_project"
+    corrected_toml = (
+        '[project]\n'
+        'name = "repair-project"\n'
+        'version = "0.1.0"\n\n'
+        '[dependency-groups]\n'
+        'dev = ["pytest>=8.0.0"]\n'
+        '\n[tool.uv]\n'
+        'package = false\n'
+    )
+    coder_calls = []
+
+    def write_or_repair_manifest(**kwargs):
+        coder_calls.append(kwargs)
+        pyproject = workspace / "pyproject.toml"
+        if len(coder_calls) == 1:
+            pyproject.write_text(
+                '[project]\n'
+                'name = "repair-project"\n'
+                'version = "0.1.0"\n'
+                'dependency-groups.dev = ["pytest>=8.0.0"]\n',
+                encoding="utf-8",
+            )
+            return
+
+        error_context = kwargs["error_context"]
+        assert f"STDERR (complete):\n{stderr}" in error_context
+        assert "Exit Code: 2" in error_context
+        pyproject.write_text(corrected_toml, encoding="utf-8")
+
+    mock_coder = MagicMock()
+    mock_coder.execute_task.side_effect = write_or_repair_manifest
+    mocker.patch("my_coding_agent.cli.CoderAgent", return_value=mock_coder)
+
+    mock_tester = MagicMock()
+    mock_tester.execute_task.return_value = "Root cause: dependency group is nested under project."
+    mocker.patch("my_coding_agent.cli.TesterAgent", return_value=mock_tester)
+
+    mock_terminal = MagicMock()
+    mock_terminal.run.side_effect = [
+        ExecutionResult(
+            success=False,
+            returncode=2,
+            stdout="",
+            stderr=stderr,
+            command="uv sync",
+        ),
+        ExecutionResult(success=True, returncode=0, stdout="Synced", stderr="", command="uv sync"),
+    ]
+    mocker.patch("my_coding_agent.cli.TerminalRunner", return_value=mock_terminal)
+
+    mock_obsidian = MagicMock()
+    mock_obsidian.read_rules.return_value = ""
+    mocker.patch("my_coding_agent.cli.ObsidianAdapter", return_value=mock_obsidian)
+
+    cli.run_agent_workflow(base_projects_dir=tmp_path)
+
+    assert len(coder_calls) == 2
+    parsed = tomllib.loads((workspace / "pyproject.toml").read_text(encoding="utf-8"))
+    assert parsed["dependency-groups"]["dev"] == ["pytest>=8.0.0"]
+    assert "dependency-groups" not in parsed["project"]
+    assert mock_terminal.run.call_count == 2
 
 
 def test_run_agent_workflow_empty_prompt_exits_cleanly(tmp_path: Path, mocker) -> None:

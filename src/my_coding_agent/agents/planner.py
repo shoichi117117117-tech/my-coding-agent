@@ -26,12 +26,9 @@ Standard Project Layout & Execution Guidelines:
 1. Manifest Selection Rules:
    - STEP 1 MUST instruct Coder to write or update valid project configuration manifests for the target language stack.
    - Coder has access to `search_obsidian_vault` to query exact manifest schemas if needed.
-   - STEP 2 (if dependencies are required) MUST specify environment synchronization via CLI command (e.g., `uv sync`, `npm install`, `mvn compile`, `cargo check`).
+   - STEP 2 (if dependencies are required) MUST specify environment synchronization using the target stack's package manager.
 
 2. Directory Structure & Test Placement:
-   - Python Projects: Unit test files MUST ALWAYS be placed inside a `tests/` directory (e.g., `tests/test_main.py`), NEVER flat in the root directory.
-   - If `pyproject.toml` declares `readme = "README.md"`, `README.md` MUST be created in Step 1 (`target_files: ["pyproject.toml", "README.md"]`).
-   - For flat single-file/module Python workspaces, instruct Coder to set `[tool.uv] package = false` (omitting `[build-system]`), OR create a real `<pkg_name>/__init__.py` package directory matching `[tool.hatch.build.targets.wheel] packages` and `[tool.pytest.ini_options] pythonpath`.
    - JavaScript/TypeScript: Source code in `src/`, unit tests in `tests/` or `__tests__/`.
 
 JSON Output Format Requirement for create_plan():
@@ -39,15 +36,15 @@ JSON Output Format Requirement for create_plan():
   "steps": [
     {{
       "id": 1,
-      "description": "Initialize pyproject.toml with necessary dependencies and pytest configurations.",
+      "description": "Initialize the project manifest with dependencies and test configuration from the retrieved schema guide.",
       "assigned_to": "coder",
-      "target_files": ["pyproject.toml"]
+      "target_files": ["<project-manifest>"]
     }},
     {{
       "id": 2,
       "description": "Synchronize environment dependencies.",
       "assigned_to": "coder",
-      "command_to_execute": "uv sync"
+      "command_to_execute": "<dependency_sync_command>"
     }},
     {{
       "id": 3,
@@ -59,7 +56,7 @@ JSON Output Format Requirement for create_plan():
       "id": 4,
       "description": "Verify implementation via automated test suite.",
       "assigned_to": "tester",
-      "command_to_execute": "uv run pytest tests/test_main.py"
+      "command_to_execute": "<verification_command>"
     }}
   ]
 }}
@@ -188,7 +185,7 @@ class PlannerAgent(BaseAgent):
                 "{\n"
                 '  "target_file": "main.py",\n'
                 '  "test_file": "tests/test_main.py",\n'
-                '  "test_command": "uv run pytest tests/test_main.py",\n'
+                '  "test_command": "<project verification command>",\n'
                 '  "mode": "unit_test"\n'
                 "}"
             )
@@ -240,21 +237,15 @@ class PlannerAgent(BaseAgent):
 
         with self.ui_logger.status(status_msg):
             active_rules = domain_rules.strip() if domain_rules else ""
+            if active_rules == "No specific rules found.":
+                active_rules = ""
 
             if auto_fetch_vault_rules and self.obsidian_adapter:
-                clean_query = sanitize_text(task_instruction)[:100]
-                keywords = self._extract_search_keywords(clean_query)
-
-                # Optimize raw query into clean keywords using agent's structured outputs
+                clean_query = sanitize_text(task_instruction)
                 self.ui_logger.info("Searching Obsidian Vault for rules...")
-                self.ui_logger.tool_call("search_obsidian_vault", keywords)
                 vault_rules = self.obsidian_adapter.read_rules(task_instruction=clean_query)
-                _, read_sources = self.obsidian_adapter.search_with_sources(query=clean_query)
-
-                if read_sources:
-                    self.ui_logger.tool_result(read_sources)
-
-                active_rules = f"{active_rules}\n\n{vault_rules}".strip()
+                if vault_rules != "No specific rules found." and vault_rules not in active_rules:
+                    active_rules = f"{active_rules}\n\n{vault_rules}".strip()
 
             if not active_rules:
                 active_rules = "No specific rules provided."

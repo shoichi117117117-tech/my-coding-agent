@@ -196,14 +196,17 @@ class TesterAgent(BaseAgent):
         code_content: str,
         test_requirements: str = "",
         auto_fetch_vault_rules: bool = True,
+        rules: str = "",
     ) -> str:
         """Generate automated unit test code targeting specified codebase files."""
         self.ui_logger.info(f"Generating unit test suite for {target_file}...")
         
         with self.ui_logger.status("Drafting unit tests via LLM..."):
-            vault_rules_context = ""
+            vault_rules_context = rules.strip()
             if auto_fetch_vault_rules and self.obsidian_adapter:
-                vault_rules_context = self.obsidian_adapter.read_rules(task_instruction=test_requirements)
+                fetched_rules = self.obsidian_adapter.read_rules(task_instruction=test_requirements)
+                if fetched_rules != "No specific rules found." and fetched_rules not in vault_rules_context:
+                    vault_rules_context = f"{vault_rules_context}\n\n{fetched_rules}".strip()
 
             user_prompt = (
                 f"Generate comprehensive unit tests for the following source file.\n\n"

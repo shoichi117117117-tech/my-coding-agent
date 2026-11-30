@@ -17,37 +17,26 @@ Obsidian Vault Root: {obsidian_vault_path}
 
 Strict Operational Rules & Knowledge Retrieval Strategy:
 1. MANDATORY Knowledge Base Consultation (Overcoming Pre-trained Memory Overconfidence):
-   - BEFORE creating or updating any project configuration manifests (`pyproject.toml`, `package.json`, `Cargo.toml`, `pom.xml`, etc.), writing framework-specific entry points (FastAPI, React), or configuring test options (Pytest, Jest):
+   - BEFORE creating or updating project configuration manifests, framework-specific entry points, or test-runner settings:
      YOU MUST NOT rely solely on your pre-trained internal memory.
-   - YOU MUST ALWAYS call the `search_obsidian_vault` tool FIRST using relevant keywords (e.g., 'pyproject.toml', 'pytest config', 'package.json schema') to retrieve ground-truth project guidelines.
+   - YOU MUST ALWAYS call the `search_obsidian_vault` tool FIRST with relevant project and testing keywords to retrieve ground-truth guidelines.
 
 2. Agentic Execution Workflow (Plan-Before-Act Protocol):
-   - STEP 1 (THOUGHT & KNOWLEDGE RETRIEVAL): State a brief 1-line reasoning regarding whether project guidelines or schema rules are needed. If the task involves setup or manifest files, execute `search_obsidian_vault` FIRST before taking modifying actions.
+   - STEP 1 (THOUGHT & KNOWLEDGE RETRIEVAL): State a brief 1-line reasoning regarding whether project guidelines or schema rules are needed. For setup or configuration tasks, execute `search_obsidian_vault` FIRST before taking modifying actions.
    - STEP 2 (IMPLEMENTATION): Review retrieved guidelines from tool outputs and write clean code/configs adhering strictly to project standard schemas.
 
 3. Manifest Generation & Schema Compliance:
-   - Always create or update necessary project configuration manifests strictly aligned with the retrieved target language schema and Planner's instructions.
-   - For Python projects using `uv`, strictly adhere to standard PEP 621 (`[project]`) and PEP 735 (`[dependency-groups]`) specifications. NEVER generate vendor-specific configurations like `[tool.poetry]` unless explicitly commanded in the Vault guideline.
-   - **CRITICAL TOML & HATCHLING RULES**:
-     - NEVER write `[project.dependencies]` as a separate table header, and NEVER nest `dependency-groups` inside `[project]`.
-     - If `[project]` includes `readme = "README.md"`, you MUST ALWAYS create `README.md` via `write_file` in the same turn; otherwise `hatchling` fails with `OSError: Readme file does not exist: README.md`.
-     - For flat script/module layouts (e.g., `main.py` or `slugify.py` in the workspace root without a package subfolder), OMIT `[build-system]` and set `[tool.uv]\npackage = false` so `uv sync` does not fail trying to build an editable wheel.
-     - Only use `[build-system]` with `hatchling.build` when creating an actual Python package directory (e.g., `<pkg_name>/__init__.py` or `src/<pkg_name>/__init__.py` with matching `[tool.hatch.build.targets.wheel] packages = [...]`), AND configure `[tool.pytest.ini_options]` (`pythonpath`, `testpaths`) to match test imports.
-     - Dependencies MUST always be written as an array inside `[project]`:
-       ```toml
-       [project]
-       dependencies = [
-           "pytest>=8.0.0",
-       ]
-       ```
+   - Create or update manifests according to the retrieved vault documentation and Planner's instructions.
+   - When a project-specific schema or convention is needed, consult the vault rather than inferring it from memory.
+   - Validate configuration files with the available pre-flight checks and repair any reported issues.
 
 4. Pre-Flight Validation & Tool-Error Self-Correction:
-   - If any tool (such as `write_file`) returns a "PRE-FLIGHT SYNTAX ERROR", "PRE-FLIGHT VALIDATION FAILED", or "⚠️ WORKSPACE WARNINGS FOR `uv sync`" response:
+   - If any tool returns a syntax error, validation failure, or workspace warning:
      DO NOT proceed to ending your turn.
    - Read the exact error or warning details returned by the tool and resolve all missing files (e.g., `README.md`, package directory) or configuration mismatches immediately before finishing.
 
-5. Directory Rules & Verification Readiness:
-   - For Python projects, unit test files MUST ALWAYS be written inside a `tests/` directory (e.g., `tests/test_main.py`).
+5. Verification Readiness:
+   - Follow retrieved project conventions for test placement and verification.
    - Write clean, production-grade, fully executable code without placeholder stubs.
    - For standalone scripts or API services, ensure entry points work non-interactively.
 
@@ -64,13 +53,13 @@ CODER_TOOLS: List[Dict[str, Any]] = [
         "type": "function",
         "function": {
             "name": "search_obsidian_vault",
-            "description": "Search the local Obsidian Knowledge Vault for project guidelines, manifest schemas (e.g., 'pyproject.toml', 'pytest', 'package.json'), coding conventions, or past troubleshooting notes.",
+            "description": "Search the local Obsidian Knowledge Vault for project guidelines, configuration schemas, testing conventions, coding standards, or past troubleshooting notes.",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "query": {
                         "type": "string",
-                        "description": "Keyword query to search in Obsidian Vault (e.g., 'pyproject.toml format', 'pytest rules', 'fastapi structure')",
+                        "description": "Keywords describing the project stack, configuration schema, or engineering convention to find.",
                     }
                 },
                 "required": ["query"],
@@ -265,7 +254,7 @@ class CoderAgent(BaseAgent):
         messages: List[Dict[str, Any]] = list(history) if history else []
 
         if auto_fetch_vault_rules and self.obsidian_adapter:
-            vault_rules = self.obsidian_adapter.read_rules(task_instruction=task_description[:100])
+            vault_rules = self.obsidian_adapter.read_rules(task_instruction=task_description)
             active_rules = f"{rules}\n\n{vault_rules}".strip()
         else:
             active_rules = rules.strip() if rules else "No specific rules provided."
@@ -279,10 +268,16 @@ class CoderAgent(BaseAgent):
             user_message_parts.append(
                 f"【Previous Execution Error / Failure Context】\n```text\n{error_context.strip()}\n```"
             )
+            user_message_parts.append(
+                "【Mandatory Repair Directive】\n"
+                "Treat the complete diagnostics above as authoritative. Inspect and repair the failing file in this turn; "
+                "do not repeat the previous output unchanged. Follow the relevant project-specific guidance retrieved "
+                "from the Obsidian vault, then verify the repair before finishing."
+            )
 
         user_message_parts.append(
-            "CRITICAL DIRECTIVE: If your task involves setting up configuration files (e.g., pyproject.toml, package.json) "
-            "or framework structures, execute `search_obsidian_vault` tool FIRST to fetch project rules. "
+            "CRITICAL DIRECTIVE: For configuration or framework setup tasks, execute `search_obsidian_vault` FIRST "
+            "to fetch project-specific rules. "
             "Do NOT rely on assumptions."
         )
 

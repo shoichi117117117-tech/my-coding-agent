@@ -1,11 +1,16 @@
 """Unit tests for Pydantic-driven query extraction in BaseAgent and relevance-scored Obsidian search."""
 
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock
+
 import pytest
 from pydantic import BaseModel
 
 from my_coding_agent.agents.base import BaseAgent, SearchQueryExtraction
+from my_coding_agent.agents.coder import CoderAgent
+from my_coding_agent.agents.planner import PlannerAgent
+from my_coding_agent.agents.tester import TesterAgent
 from my_coding_agent.tools.obsidian import ObsidianAdapter
 
 
@@ -61,6 +66,34 @@ def temp_vault(tmp_path: Path) -> Path:
     return vault_dir
 
 
+def _write_python_schema_guide(vault_dir: Path) -> tuple[Path, str]:
+    """Create a long schema guide whose important pitfall occurs beyond snippet limits."""
+    guide_dir = vault_dir / "30_Resources" / "ProjectSchemas"
+    guide_dir.mkdir(parents=True, exist_ok=True)
+    filler = "\n".join(f"Reference detail {index}: keep project configuration consistent." for index in range(75))
+    guide_content = (
+        "---\n"
+        "title: Python Project Configuration Guide\n"
+        "type: schema_guide\n"
+        "tags: [python, pyproject, pytest, uv]\n"
+        "aliases: [pyproject.toml, Python Project Configuration]\n"
+        "---\n\n"
+        "# Python Project Setup Guide\n\n"
+        "## Initialization\n"
+        "Use `uv init --app` to bootstrap the project and `uv add --dev pytest` for development tools.\n\n"
+        f"{filler}\n\n"
+        "## Pitfalls & Anti-patterns\n\n"
+        "### Pitfall #6: Test Import Paths with `pythonpath = [\"src\"]`\n"
+        "When `pythonpath = [\"src\"]` is configured, tests must import `from string_tools import slugify`, "
+        "not `from src.string_tools import slugify`.\n\n"
+        "## Complete Guide Marker\n"
+        "This closing section proves the full note was injected.\n"
+    )
+    guide_path = guide_dir / "Python Project Configuration Guide.md"
+    guide_path.write_text(guide_content, encoding="utf-8")
+    return guide_path, guide_content
+
+
 def test_short_query_bypass() -> None:
     """Verify that short queries bypass LLM structured extraction within BaseAgent."""
     agent = MockAgent(mocked_keywords=["unused"])
@@ -95,6 +128,78 @@ def test_relevance_scoring_priority(temp_vault: Path) -> None:
     # The note with title and tag matches must be ranked first
     assert "Pydantic_ValidationError.md" in sources[0]
     assert "Relevance Score: 17" in content
+
+def test_search_returns_matching_schema_guide_without_truncating_sections(tmp_path: Path) -> None:
+    """Verify schema guides match metadata/aliases and are returned in full beyond snippet limits."""
+    vault_dir = tmp_path / "vault"
+    guide_path, guide_content = _write_python_schema_guide(vault_dir)
+    adapter = ObsidianAdapter(vault_path=vault_dir)
+
+    result, sources = adapter.search_with_sources(
+        "Create a Python project managed with uv and pytest using pyproject.toml"
+    )
+
+    assert len(guide_content.splitlines()) > 60
+    assert len(guide_content) > 2500
+    assert guide_path.name in result
+    assert guide_content.strip() in result
+    assert "Pitfall #6" in result
+    assert 'pythonpath = ["src"]' in result
+    assert "Complete Guide Marker" in result
+    assert any("Python Project Configuration Guide.md" in source for source in sources)
+
+
+def test_schema_guide_context_reaches_planner_coder_and_tester(tmp_path: Path, mocker) -> None:
+    """Verify all agents receive complete vault schema guidance in their LLM input."""
+    vault_dir = tmp_path / "vault"
+    _, guide_content = _write_python_schema_guide(vault_dir)
+    task = "Set up a Python project using uv, pytest, and pyproject.toml."
+    expected_guidance = "Pitfall #6: Test Import Paths"
+
+    planner = PlannerAgent(workspace_root=tmp_path, obsidian_vault_path=vault_dir)
+    planner_call = mocker.patch.object(
+        planner,
+        "call_llm",
+        return_value=SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content='{"steps": []}'))]
+        ),
+    )
+    planner.create_plan(task_instruction=task, auto_fetch_vault_rules=True)
+    planner_context = planner_call.call_args.kwargs["messages"][0]["content"]
+
+    coder = CoderAgent(workspace_root=tmp_path, obsidian_vault_path=vault_dir)
+    coder_call = mocker.patch.object(
+        coder,
+        "call_llm",
+        return_value=SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content="Implementation complete.", tool_calls=None))]
+        ),
+    )
+    coder.execute_task(task_description=task, auto_fetch_vault_rules=True)
+    coder_context = coder_call.call_args.kwargs["messages"][0]["content"]
+
+    tester = TesterAgent(workspace_root=tmp_path, obsidian_vault_path=vault_dir)
+    tester_call = mocker.patch.object(
+        tester,
+        "call_llm",
+        return_value=SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content="def test_example(): pass"))]
+        ),
+    )
+    tester.generate_test_code(
+        target_file="src/string_tools.py",
+        code_content="def slugify(value): return value",
+        test_requirements=task,
+        auto_fetch_vault_rules=True,
+    )
+    tester_context = tester_call.call_args.kwargs["messages"][0]["content"]
+
+    for context in (planner_context, coder_context, tester_context):
+        assert expected_guidance in context
+        assert 'from string_tools import slugify' in context
+        assert "Complete Guide Marker" in context
+        assert guide_content.strip() in context
+
 
 def test_score_formatting_in_matched_sources(temp_vault: Path) -> None:
     """Verify that search_with_sources formats relative paths with scores for UI tree logging."""
