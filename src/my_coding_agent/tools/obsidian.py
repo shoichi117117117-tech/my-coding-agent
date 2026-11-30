@@ -254,7 +254,7 @@ class ObsidianAdapter:
         self,
         title: str,
         content: str,
-        relative_folder: str = "resources/Troubleshooting",
+        relative_folder: str = "30_Resources/Troubleshooting",
     ) -> Path:
         """Saves a troubleshooting markdown note into the designated Vault directory.
 
