@@ -75,7 +75,7 @@ def test_generate_obsidian_troubleshooting_note_hybrid_structure(tester_agent, m
     tester_agent.obsidian_adapter.save_troubleshooting_note.assert_called_once_with(
         title=error_title,
         content=result_md,
-        relative_folder="resources/Troubleshooting",
+        relative_folder="30_Resources/Troubleshooting",
     )
 
 
@@ -123,6 +123,7 @@ def test_generate_obsidian_troubleshooting_note_yaml_validity(tester_agent, tmp_
     assert "[[PyYAML]]" in parsed_yaml["related_topics"]
 
     # 4. Verify actual file written to disk
+    assert (tmp_path / "30_Resources/Troubleshooting").exists()
     saved_file = tmp_path / "30_Resources/Troubleshooting/2026-09-30_test_issue.md"
     assert saved_file.exists()
     assert saved_file.read_text(encoding="utf-8") == result_md

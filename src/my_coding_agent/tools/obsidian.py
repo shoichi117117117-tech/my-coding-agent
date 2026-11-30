@@ -155,7 +155,7 @@ class ObsidianAdapter:
     def read_rules(
         self,
         task_instruction: str = "",
-        relative_rules_folder: str = "30_Resources/AgentRules",
+        relative_rules_folder: str = "resources/AgentRules",
     ) -> str:
         """Read core rules and append relevant vault notes, including complete matching schema guides."""
         if not self.vault_path.exists():
@@ -254,7 +254,7 @@ class ObsidianAdapter:
         self,
         title: str,
         content: str,
-        relative_folder: str = "30_Resources/Troubleshooting",
+        relative_folder: str = "resources/Troubleshooting",
     ) -> Path:
         """Saves a troubleshooting markdown note into the designated Vault directory.
 
