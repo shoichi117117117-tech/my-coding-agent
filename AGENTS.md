@@ -17,7 +17,7 @@
 - **Verification:** Run `uv run pytest` after every code change and ensure all tests pass before finishing.
 
 ## Post-Mortem Logging
-- After resolving non-trivial bugs or architectural issues, log a concise note in `/home/shoichi-hatano/obsidian-vault/logs/YYYY-MM-DD-<slug>.md` with YAML frontmatter (`created`, `type`, `area`, `status`, `tags`).
+- After resolving non-trivial bugs or architectural issues, log a concise note in `/home/shoichi-hatano/obsidian-vault/50_Logs/log_my-coding-agent/YYYY-MM-DD-<slug>.md` with YAML frontmatter (`created`, `type`, `area`, `status`, `tags`).
 
 ## Code Review Protocol
 - **Trigger:** Follow these rules when asked to review changes or inspect a `git diff`.

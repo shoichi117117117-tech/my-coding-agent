@@ -221,32 +221,58 @@ class ObsidianAdapter:
         log_file_path = target_dir / log_file_name
 
         timestamp = now.strftime("%Y-%m-%d %H:%M:%S")
+        task_lines = [line.rstrip() for line in task_description.strip().splitlines()]
+        task_text = "\n".join(task_lines)
+        first_line = re.sub(r"\s+", " ", task_lines[0]).strip() if task_lines else "(no task description)"
+        task_title = first_line if len(first_line) <= 100 else f"{first_line[:97].rstrip()}..."
 
         log_entry = [
-            f"### [{timestamp}] Task: {task_description.splitlines()[0]}",
-            f"- **Final Status**: `{status}`",
-            f"- **Total Attempts**: `{len(execution_history)}`",
-            "\n#### 🔄 Execution History & Self-Correction Trail:\n",
+            f"### [{timestamp}] Task: {task_title}",
         ]
+        if task_text and task_text != task_title:
+            log_entry.extend(f"> {line}" if line else ">" for line in task_lines)
+
+        log_entry.extend(
+            [
+                f"- **Final Status**: `{status}`",
+                f"- **Total Attempts**: `{len(execution_history)}`",
+                "",
+                "#### 🔄 Execution History & Self-Correction Trail:",
+                "",
+            ]
+        )
+
+        if not execution_history:
+            log_entry.append("_No attempts executed._")
 
         for item in execution_history:
             attempt_num = item.get("attempt", 1)
             is_pass = item.get("success", False)
-            output = item.get("output", "").strip()
+            output = str(item.get("output") or "").strip() or "No output returned."
 
+            callout_type = "success" if is_pass else "failure"
             icon = "✅ Pass" if is_pass else "❌ Error"
-            log_entry.append(f"<details>\n<summary>Attempt {attempt_num}: {icon}</summary>\n")
-            log_entry.append(f"```text\n{output if output else 'No output returned.'}\n```")
-            log_entry.append("\n</details>\n")
+            log_entry.append(f"> [!{callout_type}]- Attempt {attempt_num}: {icon}")
+            log_entry.append("> ```text")
+            log_entry.extend(f"> {line}" for line in output.splitlines())
+            log_entry.append("> ```")
+            log_entry.append("")
 
-        log_entry.append("\n---\n")
+        log_entry.append("---")
 
         if not log_file_path.exists():
+            frontmatter = (
+                f"---\ncreated: {now.strftime('%Y-%m-%d')}\n"
+                "type: agent_log\n"
+                "area: my-coding-agent\n"
+                "tags: [agent-log, my-coding-agent]\n"
+                "---\n\n"
+            )
             header = f"# Agent Execution Logs ({now.strftime('%Y-%m')})\n\n"
-            log_file_path.write_text(header, encoding="utf-8")
+            log_file_path.write_text(frontmatter + header, encoding="utf-8")
 
-        with open(log_file_path, "a", encoding="utf-8") as f:
-            f.write("\n".join(log_entry) + "\n")
+        with log_file_path.open("a", encoding="utf-8") as f:
+            f.write("\n" + "\n".join(log_entry) + "\n")
 
         return log_file_path
 
